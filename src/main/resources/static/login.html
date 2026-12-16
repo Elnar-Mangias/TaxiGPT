@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Такси GPT — вход</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+               padding: 24px 12px; background: radial-gradient(circle at top left, #e8eef6 0, #f3f6fa 42%, #e8edf4 100%);
+               font-family: Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: #17263d; }
+        .card { width: 390px; max-width: 94vw; background: rgba(255,255,255,.97); border: 1px solid #e5eaf0;
+                border-radius: 22px; padding: 28px; box-shadow: 0 18px 55px rgba(16,36,59,.14); }
+        .brand { display:flex; align-items:center; justify-content:center; gap:12px; margin-bottom:20px; }
+        .brand-mark { display:inline-flex; align-items:center; justify-content:center; min-width:66px; height:42px;
+                      padding:0 12px; border:1px solid #d6b56d; border-radius:10px; color:#d6b56d;
+                      background:#10243b; font-size:21px; font-weight:900; letter-spacing:2px; }
+        .brand-copy { text-align:left; }
+        .brand-copy strong { display:block; color:#10243b; font-size:13px; letter-spacing:2px; }
+        .brand-copy span { display:block; margin-top:3px; color:#718096; font-size:10px; letter-spacing:1.4px; }
+        h1 { margin: 0 0 7px; font-size: 23px; text-align: center; letter-spacing:-.5px; color:#14243a; }
+        .subtitle { margin:0 0 22px; text-align:center; color:#718096; font-size:13px; }
+        .tabs { display: flex; gap:5px; margin-bottom: 18px; padding:5px; border:1px solid #e8edf3;
+                border-radius:13px; background:#f3f6f9; }
+        .tab { flex: 1; padding: 11px; background: transparent; border: none; border-radius:9px;
+               cursor: pointer; font-size: 14px; font-weight:650; color: #718096; transition:.18s ease; }
+        .tab.active { color: #fff; background:#172b46; box-shadow:0 3px 9px rgba(16,36,59,.18); }
+        label { display: block; margin: 13px 0 6px; font-size: 13px; font-weight:650; color:#394b62; }
+        input, select { width: 100%; padding: 12px 13px; border: 1px solid #dbe2ea; border-radius: 10px;
+                        background:#fbfcfe; color:#17263d; font:inherit; font-size:15px; outline:none; transition:.18s; }
+        input:focus, select:focus { border-color:#b99a56; box-shadow:0 0 0 3px rgba(214,181,109,.17); background:#fff; }
+        button.main { width: 100%; margin-top: 20px; padding: 13px; border: none; border-radius: 11px;
+                      background: linear-gradient(110deg,#f0ca78,#dfb45c); color:#17263d;
+                      font-size: 15px; font-weight:800; cursor:pointer; box-shadow:0 5px 14px rgba(190,151,73,.2);
+                      transition:transform .18s, box-shadow .18s; }
+        button.main:hover { transform:translateY(-1px); box-shadow:0 8px 18px rgba(190,151,73,.27); }
+        #msg { margin-top: 14px; min-height: 20px; font-size: 13px; text-align: center; line-height:1.45; }
+        .footnote { margin-top:20px; padding-top:14px; border-top:1px solid #edf0f4; text-align:center;
+                    color:#9aa6b5; font-size:10px; letter-spacing:1.3px; }
+        @media (max-width:420px) { .card { padding:22px 18px; border-radius:18px; } }
+        .err { color: #b91c1c; }
+        .ok { color: #15803d; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <div class="brand">
+        <span class="brand-mark">INAI</span>
+        <div class="brand-copy">
+            <strong>TAXI GPT</strong>
+            <span>SMART TRANSPORT SERVICE</span>
+        </div>
+    </div>
+    <h1>Добро пожаловать</h1>
+    <p class="subtitle">Войдите в систему или создайте аккаунт</p>
+
+    <div class="tabs">
+        <button class="tab active" id="tabLogin" type="button">Вход</button>
+        <button class="tab" id="tabReg" type="button">Регистрация</button>
+    </div>
+
+    <div id="formLogin">
+        <label for="lLogin">Логин</label>
+        <input id="lLogin" autocomplete="username">
+        <label for="lPass">Пароль</label>
+        <input id="lPass" type="password" autocomplete="current-password">
+        <button class="main" id="btnLogin" type="button">Войти</button>
+    </div>
+
+    <div id="formReg" class="hidden">
+        <label for="rLogin">Логин</label>
+        <input id="rLogin" autocomplete="username">
+        <label for="rPass">Пароль</label>
+        <input id="rPass" type="password" autocomplete="new-password">
+        <label for="rName">Имя</label>
+        <input id="rName">
+        <label for="rRole">Роль</label>
+        <select id="rRole">
+            <option value="CLIENT">Клиент</option>
+            <option value="DRIVER">Водитель</option>
+        </select>
+        <button class="main" id="btnReg" type="button">Зарегистрироваться</button>
+    </div>
+
+    <div id="msg"></div>
+    <div class="footnote">INAI · DIGITAL TRANSPORT PROJECT</div>
+</div>
+
+<script>
+    // Куда переходить после входа
+    var PAGES = { CLIENT: '/client.html', DRIVER: '/driver.html', ADMIN: '/admin.html' };
+
+    var msg = document.getElementById('msg');
+
+    function show(text, isError) {
+      msg.textContent = text;
+      msg.className = isError ? 'err' : 'ok';
+    }
+
+    // Переключение вкладок
+    function openTab(login) {
+      document.getElementById('formLogin').classList.toggle('hidden', !login);
+      document.getElementById('formReg').classList.toggle('hidden', login);
+      document.getElementById('tabLogin').classList.toggle('active', login);
+      document.getElementById('tabReg').classList.toggle('active', !login);
+      msg.textContent = '';
+    }
+    document.getElementById('tabLogin').onclick = function () { openTab(true); };
+    document.getElementById('tabReg').onclick = function () { openTab(false); };
+
+    // Отправка JSON на сервер
+    async function send(url, data) {
+      var resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      var body = {};
+      try { body = await resp.json(); } catch (e) {}
+      if (!resp.ok) {
+        throw new Error(body.error || 'Ошибка сервера (' + resp.status + ')');
+      }
+      return body;
+    }
+    // Переход на страницу роли (или сообщение, что её ещё нет)
+  async function goToRolePage(user) {
+    var page = PAGES[user.role];
+    show('Вы вошли как ' + user.name + ' (' + user.role + ')', false);
+    try {
+      var r = await fetch(page, { method: 'HEAD' });
+      if (r.ok) {
+        window.location.href = page;
+        return;
+      }
+    } catch (e) {}
+    show('Вы вошли как ' + user.name + '. Страница ' + page + ' ещё в разработке', false);
+  }
+
+  document.getElementById('btnLogin').onclick = async function () {
+    try {
+      var user = await send('/api/auth/login', {
+        login: document.getElementById('lLogin').value.trim(),
+        password: document.getElementById('lPass').value
+      });
+      await goToRolePage(user);
+    } catch (e) { show(e.message, true); }
+  };
+
+  document.getElementById('btnReg').onclick = async function () {
+    try {
+      var user = await send('/api/auth/register', {
+        login: document.getElementById('rLogin').value.trim(),
+        password: document.getElementById('rPass').value,
+        name: document.getElementById('rName').value.trim(),
+        role: document.getElementById('rRole').value
+      });
+      await goToRolePage(user);
+    } catch (e) { show(e.message, true); }
+  };
+</script>
+</body>
+</html>

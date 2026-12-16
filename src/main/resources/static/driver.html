@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Такси GPT — кабинет водителя</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root { color-scheme: light; font-family: Arial, sans-serif; background: #f3f5f8; color: #18212f; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 20px; background:#10243b; color:white; }
+    header h1 { margin:0; font-size:20px; }
+    .brand { display:flex; align-items:center; gap:12px; margin-bottom:7px; }
+    .brand-mark { display:inline-flex; align-items:center; justify-content:center; min-width:58px; height:34px; padding:0 10px; border:1px solid #d6b56d; border-radius:8px; color:#f1d18a; font-size:18px; font-weight:900; letter-spacing:1.5px; }
+    .brand-caption { color:#b9c9da; font-size:10px; font-weight:700; letter-spacing:2px; }
+    #driverInfo { margin-top:5px; color:#d8e2f1; font-size:14px; }
+    button { border:0; border-radius:9px; padding:11px 15px; font-weight:700; cursor:pointer; background:#1769aa; color:white; }
+    button:disabled { opacity:.55; cursor:wait; }
+    button.secondary { background:#68778d; }
+    button.danger { background:#b83232; }
+    button.good { background:#16804a; }
+    main { max-width:1250px; margin:18px auto; padding:0 14px; display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(290px, .9fr); gap:16px; }
+    #map { min-height:520px; height:calc(100vh - 150px); max-height:760px; border-radius:14px; background:#dce5ed; z-index:1; }
+    .panel { background:white; border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 2px 12px #172b4d12; }
+    .panel h2 { margin:0 0 12px; font-size:18px; }
+    .muted { color:#68778d; font-size:13px; }
+    .status { display:inline-block; border-radius:20px; padding:5px 10px; background:#edf1f5; font-size:13px; font-weight:700; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .actions button { flex:1; min-width:110px; }
+    .data { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .data div { padding:10px; background:#f4f6f9; border-radius:9px; }
+    .data strong { display:block; margin-top:5px; font-size:18px; }
+    .route { line-height:1.6; overflow-wrap:anywhere; }
+    .error { color:#b42318; background:#fff0ee; border-radius:8px; padding:10px; margin:10px 0; display:none; }
+    .success { color:#11643a; background:#eaf8ef; border-radius:8px; padding:10px; margin-top:10px; display:none; }
+    .earning-row { display:flex; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:1px solid #edf0f3; font-size:13px; }
+    .earning-row:last-child { border-bottom:0; }
+    #connection { font-size:12px; color:#d8e2f1; }
+    @media (max-width:850px) { main { grid-template-columns:1fr; } #map { height:48vh; min-height:330px; } header { padding:12px; } header h1 { font-size:17px; } }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="brand">
+      <span class="brand-mark">INAI</span>
+      <span class="brand-caption">TAXI GPT</span>
+    </div>
+    <h1>Кабинет водителя</h1>
+    <div id="driverInfo">Загрузка профиля…</div>
+  </div>
+  <div style="text-align:right">
+    <div id="connection">Проверяем связь…</div>
+    <button id="logout" class="secondary" style="margin-top:7px">Выйти</button>
+  </div>
+</header>
+<main>
+  <section>
+    <div id="map"></div>
+    <p class="muted">Когда вы свободны, нажмите на карту, чтобы указать своё местоположение.</p>
+  </section>
+  <aside>
+    <section class="panel">
+      <h2>Смена</h2>
+      <div id="lineState" class="status">Неизвестно</div>
+      <div class="actions"><button id="lineButton">Загрузка…</button></div>
+      <div id="error" class="error"></div>
+      <div id="notice" class="success"></div>
+    </section>
+    <section class="panel" id="offerPanel" hidden>
+      <h2>Новый заказ</h2>
+      <div id="offerRoute" class="route"></div>
+      <div class="data" style="margin-top:10px">
+        <div>До клиента<strong id="pickupKm">—</strong></div>
+        <div>Поездка<strong id="tripKm">—</strong></div>
+        <div>Стоимость<strong id="offerPrice">—</strong></div>
+        <div>Осталось<strong id="offerTimer">—</strong></div>
+      </div>
+      <div class="actions">
+        <button id="acceptOffer" class="good">Принять</button>
+        <button id="rejectOffer" class="danger">Отклонить</button>
+      </div>
+    </section>
+    <section class="panel" id="orderPanel" hidden>
+      <h2>Текущий заказ</h2>
+      <div id="orderStatus" class="status"></div>
+      <p id="orderClient" class="muted"></p>
+      <div id="orderRoute" class="route"></div>
+      <div id="orderControls" class="actions"></div>
+      <div id="finishedPrice" class="success"></div>
+    </section>
+    <section class="panel">
+      <h2>Заработок</h2>
+      <div class="data">
+        <div>Итого<strong id="net">—</strong></div>
+        <div>Поездки<strong id="rides">—</strong></div>
+        <div>Комиссия<strong id="commission">—</strong></div>
+        <div>Бонусы<strong id="bonus">—</strong></div>
+        <div>Штрафы<strong id="penalty">—</strong></div>
+        <div>Количество поездок<strong id="ridesCount">—</strong></div>
+      </div>
+      <h3 style="font-size:15px;margin:16px 0 6px">Последние операции</h3>
+      <div id="earningRows" class="muted">Загрузка…</div>
+    </section>
+  </aside>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const map = L.map('map').setView([42.8746, 74.5698], 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  let me = null, offer = null, offerDeadline = 0, offerTimer = null;
+  let ownMarker = null, orderLayers = [], routeLine = null, routeOutline = null;
+  let lastRouteKey = '', lastRouteAt = 0, routeRequestId = 0;
+  let busyRequest = false, earningsLoaded = false;
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Ошибка сервера: ${response.status}`);
+    return data;
+  }
+  function showError(message) { $('error').textContent = message; $('error').style.display = 'block'; $('notice').style.display = 'none'; }
+  function showNotice(message) { $('notice').textContent = message; $('notice').style.display = 'block'; $('error').style.display = 'none'; }
+  function clearMessages() { $('error').style.display = 'none'; $('notice').style.display = 'none'; }
+  function money(value) { return value == null ? '—' : `${Number(value).toFixed(2)} сом`; }
+  function pointText(p) { return p ? `${Number(p.lat).toFixed(5)}, ${Number(p.lon).toFixed(5)}` : '—'; }
+  function setOwnPosition(lat, lon) {
+    const carIcon = L.divIcon({
+      className: '',
+      iconSize: [38, 38],
+      iconAnchor: [19, 19],
+      html: '<div style="font-size:30px;line-height:38px;text-align:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55))">🚕</div>'
+    });
+    if (!ownMarker) ownMarker = L.marker([lat, lon], { icon: carIcon, zIndexOffset: 1000 }).addTo(map).bindPopup('Ваш автомобиль');
+    else ownMarker.setLatLng([lat, lon]);
+  }
+  async function loadRoads() {
+    try { const roads = await api('/api/map/roads'); L.geoJSON(roads, { style: { color:'#8295aa', weight:3, opacity:.7 } }).addTo(map); }
+    catch (e) { console.warn('Не удалось загрузить дороги', e); }
+  }
+  map.on('click', async event => {
+    if (!me || me.busy) return;
+    clearMessages();
+    try {
+      const p = await api('/api/driver/position', { method:'POST', body:JSON.stringify({lat:event.latlng.lat, lon:event.latlng.lng}) });
+      setOwnPosition(p.lat, p.lon); showNotice('Местоположение обновлено.');
+    } catch (e) { showError(e.message); }
+  });
+
+  async function refreshMe() {
+    me = await api('/api/driver/me');
+    $('driverInfo').textContent = `${me.name} · рейтинг ${me.rating} · уровень ${me.level}`;
+    $('lineState').textContent = me.online ? (me.busy ? 'На линии · занят' : 'На линии · свободен') : 'Не на линии';
+    $('lineButton').textContent = me.online ? 'Уйти с линии' : 'Выйти на линию';
+    $('lineButton').className = me.online ? 'danger' : 'good';
+    if (me.lat != null && me.lon != null) setOwnPosition(me.lat, me.lon);
+  }
+  async function refreshOffer() {
+    const data = await api('/api/driver/offer');
+    if (!data || data.offer === false) { offer = null; $('offerPanel').hidden = true; stopOfferTimer(); return; }
+    if (!offer || offer.offerId !== data.offerId) {
+      offer = data; $('offerPanel').hidden = false;
+      $('offerRoute').textContent = `Откуда: ${pointText(data.from)} · Куда: ${pointText(data.to)}`;
+      $('pickupKm').textContent = `${Number(data.pickupKm).toFixed(1)} км`;
+      $('tripKm').textContent = `${Number(data.tripKm).toFixed(1)} км`;
+      $('offerPrice').textContent = money(data.price);
+      offerDeadline = Date.now() + Math.max(0, Number(data.secondsLeft || 0)) * 1000;
+      startOfferTimer();
+    }
+  }
+  function stopOfferTimer() { if (offerTimer) clearInterval(offerTimer); offerTimer = null; }
+  function startOfferTimer() {
+    stopOfferTimer();
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((offerDeadline - Date.now()) / 1000));
+      $('offerTimer').textContent = `${left} сек.`;
+      if (left <= 0) { stopOfferTimer(); $('offerPanel').hidden = true; }
+    };
+    tick(); offerTimer = setInterval(tick, 250);
+  }
+  async function answer(accepted) {
+    if (!offer) return;
+    const id = offer.offerId;
+    $('acceptOffer').disabled = $('rejectOffer').disabled = true;
+    try {
+      const result = await api(`/api/driver/offers/${id}/answer`, {method:'POST', body:JSON.stringify({accepted})});
+      offer = null; $('offerPanel').hidden = true; stopOfferTimer();
+      showNotice(result.applied ? (accepted ? 'Заказ принят.' : 'Предложение отклонено.') : 'Предложение уже недоступно.');
+      await poll();
+    } catch (e) { showError(e.message); }
+    finally { $('acceptOffer').disabled = $('rejectOffer').disabled = false; }
+  }
+  $('acceptOffer').addEventListener('click', () => answer(true));
+  $('rejectOffer').addEventListener('click', () => answer(false));
+
+  function clearOrderMarkers() {
+    orderLayers.forEach(layer => map.removeLayer(layer));
+    orderLayers = [];
+  }
+
+  function clearRemainingRoute() {
+    if (routeLine) map.removeLayer(routeLine);
+    if (routeOutline) map.removeLayer(routeOutline);
+    routeLine = routeOutline = null;
+    lastRouteKey = '';
+  }
+
+  // Показываем только оставшуюся часть пути: от текущей позиции машины
+  // до клиента, а после посадки — до конечной точки через остановки.
+  async function refreshRemainingRoute(data) {
+    if (!data || !data.active || !me || me.lat == null || me.lon == null) return;
+
+    const goingToPickup = data.status === 'DRIVER_EN_ROUTE';
+    const destination = goingToPickup ? data.from : data.to;
+    if (!destination || destination.lat == null || destination.lon == null) return;
+
+    const waypoints = [[Number(me.lon), Number(me.lat)]];
+    if (!goingToPickup) {
+      (data.stops || []).forEach(p => {
+        if (p && p.lat != null && p.lon != null) waypoints.push([Number(p.lon), Number(p.lat)]);
+      });
+    }
+    waypoints.push([Number(destination.lon), Number(destination.lat)]);
+
+    const key = `${data.orderId}:${data.status}:` + waypoints.map(p => p.join(',')).join('|');
+    const movedEnough = !lastRouteKey || key !== lastRouteKey;
+    const phaseChanged = !lastRouteKey || !lastRouteKey.startsWith(`${data.orderId}:${data.status}:`);
+    // Не обращаемся к сервису маршрутов каждую секунду без необходимости.
+    if (!phaseChanged && (!movedEnough || Date.now() - lastRouteAt < 3000)) return;
+
+    lastRouteKey = key;
+    lastRouteAt = Date.now();
+    const requestId = ++routeRequestId;
+
+    try {
+      const coords = waypoints.map(p => p.join(',')).join(';');
+      const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson&steps=false`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Маршрут недоступен');
+      const result = await response.json();
+      if (requestId !== routeRequestId || !result.routes || !result.routes.length) return;
+
+      const latlngs = result.routes[0].geometry.coordinates.map(([lon, lat]) => [lat, lon]);
+      if (routeLine) map.removeLayer(routeLine);
+      if (routeOutline) map.removeLayer(routeOutline);
+
+      // Светлая обводка + яркая линия — маршрут хорошо виден на карте.
+      routeOutline = L.polyline(latlngs, {
+        color: '#ffffff', weight: 11, opacity: 0.95, lineCap: 'round', lineJoin: 'round'
+      }).addTo(map);
+      routeLine = L.polyline(latlngs, {
+        color: goingToPickup ? '#0d8bff' : '#7c3aed',
+        weight: 6, opacity: 0.98, lineCap: 'round', lineJoin: 'round'
+      }).addTo(map);
+
+      // Подгоняем карту под оставшийся путь, не показывая уже пройденный участок.
+      map.fitBounds(routeLine.getBounds(), { padding: [35, 35], maxZoom: 16 });
+      if (ownMarker) ownMarker.setZIndexOffset(1000);
+    } catch (e) {
+      console.warn('Не удалось построить дорожный маршрут', e);
+      // Запасной вариант: хотя бы видимая линия от текущей позиции до цели.
+      if (requestId === routeRequestId) {
+        const fallback = waypoints.map(([lon, lat]) => [lat, lon]);
+        if (routeLine) map.removeLayer(routeLine);
+        if (routeOutline) map.removeLayer(routeOutline);
+        routeOutline = L.polyline(fallback, {
+          color: '#ffffff', weight: 11, opacity: 0.95, lineCap: 'round'
+        }).addTo(map);
+        routeLine = L.polyline(fallback, {
+          color: goingToPickup ? '#0d8bff' : '#7c3aed',
+          weight: 6, opacity: 0.98, lineCap: 'round'
+        }).addTo(map);
+      }
+    }
+  }
+  function addOrderMarker(p, label) {
+    if (!p) return;
+    const isStart = label === 'Начало';
+    const letter = isStart ? 'A' : (label === 'Назначение' ? 'B' : '•');
+    const color = isStart ? '#16a34a' : (label === 'Назначение' ? '#dc2626' : '#f59e0b');
+    const icon = L.divIcon({
+      className: '',
+      iconSize: [30, 30],
+      iconAnchor: [15, 15],
+      html: `<div style="width:30px;height:30px;border:3px solid #fff;border-radius:50%;background:${color};color:#fff;font-weight:800;font-size:14px;line-height:24px;text-align:center;box-shadow:0 2px 7px rgba(0,0,0,.35)">${letter}</div>`
+    });
+    const marker = L.marker([p.lat, p.lon], { icon }).addTo(map).bindPopup(label);
+    orderLayers.push(marker);
+  }
+  async function refreshOrder() {
+    const data = await api('/api/driver/order');
+    if (!data.active) {
+      clearOrderMarkers();
+      clearRemainingRoute();
+      if ($('finishedPrice').style.display === 'block') {
+        $('orderPanel').hidden = false; $('orderStatus').textContent = 'Поездка завершена';
+        $('orderClient').textContent = ''; $('orderRoute').textContent = ''; $('orderControls').replaceChildren();
+      } else { $('orderPanel').hidden = true; }
+      return;
+    }
+    $('finishedPrice').style.display = 'none';
+    $('orderPanel').hidden = false;
+    $('orderStatus').textContent = data.statusText || data.status;
+    $('orderClient').textContent = `Клиент: ${data.clientName || '—'} · Заказ №${data.orderId}`;
+    $('orderRoute').textContent = `Откуда: ${pointText(data.from)} · Куда: ${pointText(data.to)} · Остановок: ${(data.stops || []).length}`;
+    clearOrderMarkers();
+    if (data.status === 'DRIVER_EN_ROUTE') {
+      addOrderMarker(data.from, 'Клиент');
+    } else {
+      (data.stops || []).forEach((p, i) => addOrderMarker(p, `Остановка ${i+1}`));
+      addOrderMarker(data.to, 'Назначение');
+    }
+    // Не блокируем опрос заказов ожиданием внешнего сервиса маршрутов.
+    refreshRemainingRoute(data);
+    const controls = $('orderControls'); controls.replaceChildren();
+    if (data.status === 'DRIVER_EN_ROUTE') {
+      addAction(controls, 'Клиент в машине', 'good', () => orderAction(data.orderId, 'pickup'));
+      addAction(controls, 'Отменить заказ', 'danger', () => orderAction(data.orderId, 'cancel'));
+    } else if (data.status === 'IN_PROGRESS') {
+      if ((data.stops || []).length) addAction(controls, 'Ожидание на остановке', 'secondary', () => orderAction(data.orderId, 'wait'));
+      addAction(controls, 'Завершить поездку', 'good', () => finishOrder(data.orderId));
+    } else if (data.status === 'WAITING_AT_STOP') {
+      addAction(controls, 'Продолжить поездку', 'good', () => orderAction(data.orderId, 'resume'));
+    }
+  }
+  function addAction(parent, title, style, action) {
+    const button = document.createElement('button'); button.textContent = title; button.className = style;
+    button.addEventListener('click', action); parent.append(button);
+  }
+  async function orderAction(id, action) {
+    try { await api(`/api/driver/orders/${id}/${action}`, {method:'POST', body:'{}'}); clearMessages(); await poll(); }
+    catch (e) { showError(e.message); }
+  }
+  async function finishOrder(id) {
+    try {
+      const result = await api(`/api/driver/orders/${id}/finish`, {method:'POST', body:'{}'});
+      $('finishedPrice').textContent = `Поездка завершена. Стоимость: ${money(result.price)}`;
+      $('finishedPrice').style.display = 'block'; showNotice('Поездка завершена.');
+      await refreshEarnings(); await poll();
+    } catch (e) { showError(e.message); }
+  }
+  async function refreshEarnings() {
+    const d = await api('/api/driver/earnings');
+    $('net').textContent = money(d.net); $('rides').textContent = money(d.rides);
+    $('commission').textContent = money(d.commission); $('bonus').textContent = money(d.bonus);
+    $('penalty').textContent = money(d.penalty); $('ridesCount').textContent = d.ridesCount ?? '—';
+    const rows = $('earningRows'); rows.replaceChildren();
+    (d.latest || []).forEach(row => {
+      const line = document.createElement('div'); line.className = 'earning-row';
+      const left = document.createElement('span'); left.textContent = `${row.kind || 'Операция'}${row.note ? ' · '+row.note : ''}`;
+      const right = document.createElement('strong'); right.textContent = money(row.amount);
+      line.append(left, right); rows.append(line);
+    });
+    if (!(d.latest || []).length) rows.textContent = 'Операций пока нет.';
+    earningsLoaded = true;
+  }
+  $('lineButton').addEventListener('click', async () => {
+    if (!me) return;
+    $('lineButton').disabled = true; clearMessages();
+    try {
+      await api(me.online ? '/api/driver/offline' : '/api/driver/online', {method:'POST', body:'{}'});
+      await refreshMe(); showNotice(me.online ? 'Вы вышли на линию.' : 'Вы ушли с линии.');
+    } catch (e) { showError(e.message); }
+    finally { $('lineButton').disabled = false; }
+  });
+  $('logout').addEventListener('click', async () => {
+    try { await api('/api/auth/logout', {method:'POST', body:'{}'}); location.href='/login.html'; }
+    catch (e) { showError(e.message); }
+  });
+  async function poll() {
+    if (busyRequest) return;
+    busyRequest = true;
+    let hasConnection = false;
+    const runCheck = async (check, name) => {
+      try {
+        await check();
+        hasConnection = true;
+      } catch (e) {
+        console.warn(`Ошибка проверки ${name}:`, e);
+        if (e.message && e.message !== 'Failed to fetch') showError(e.message);
+      }
+    };
+    try {
+      // Каждая проверка выполняется независимо: ошибка профиля или заказа
+      // не должна мешать проверке нового предложения водителю.
+      await runCheck(refreshOffer, 'нового предложения');
+      await runCheck(refreshOrder, 'активного заказа');
+      await runCheck(refreshMe, 'профиля водителя');
+      if (!earningsLoaded) await runCheck(refreshEarnings, 'заработка');
+      $('connection').textContent = hasConnection ? 'Связь есть' : 'нет связи';
+    } finally {
+      busyRequest = false;
+    }
+  }
+  loadRoads(); poll(); setInterval(poll, 1000);
+})();
+</script>
+</body>
+</html>

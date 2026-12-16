@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Такси GPT — карта</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <style>
+        html, body { height: 100%; margin: 0; }
+        #map { height: 100%; width: 100%; }
+        /* плашка со статусом в правом верхнем углу */
+        #status {
+          position: absolute; top: 10px; right: 10px; z-index: 1000;
+          background: #fff; padding: 6px 12px; border-radius: 6px;
+          box-shadow: 0 1px 5px rgba(0,0,0,.4);
+          font: 14px/1.3 Arial, sans-serif;
+        }
+    </style>
+</head>
+<body>
+<div id="map"></div>
+<div id="status">Машин на линии: 0</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    // Карта: центр Бишкека, zoom 15
+    const map = L.map('map').setView([42.8745, 74.6125], 15);
+
+    // Подложка OpenStreetMap + обязательная подпись
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    const statusEl = document.getElementById('status');
+
+    // Дороги: тонкие синие линии, односторонние пунктиром
+    fetch('/api/map/roads')
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(data => {
+        L.geoJSON(data, {
+          style: f => ({
+            color: '#1e63d6',
+            weight: 2,
+            opacity: 0.8,
+            dashArray: f.properties.oneway ? '6 6' : null
+          })
+        }).addTo(map);
+      })
+      .catch(() => { console.error('Не удалось загрузить дороги'); });
+
+    // Машины: id -> маркер (обновляем на месте, чтобы не мигало)
+    const carsLayer = L.layerGroup().addTo(map);
+    const markers = new Map();
+    let loading = false; // пока идёт запрос, новый не начинаем
+
+    function tooltipNode(car) {
+      const span = document.createElement('span');
+      span.textContent = (car.name || 'Без имени') + ', ' + car.rating; // textContent: без HTML-вставки
+      if (car.isDemo && car.vehicle) span.textContent += ' · DEMO · ' + car.vehicle;
+      return span;
+    }
+
+    function drawCars(cars) {
+      const seen = new Set();
+      cars.forEach(car => {
+        seen.add(car.id);
+        const color = car.busy ? '#d32f2f' : '#2e7d32'; // красный занята, зелёный свободна
+        let m = markers.get(car.id);
+        if (!m) {
+          m = L.circleMarker([car.lat, car.lon], {
+            radius: 8, color: '#ffffff', weight: 2,
+            fillColor: color, fillOpacity: 1
+          });
+          m.bindTooltip(tooltipNode(car));
+          m.addTo(carsLayer);
+          markers.set(car.id, m);
+        } else {
+          m.setLatLng([car.lat, car.lon]);
+          m.setStyle({ fillColor: color });
+          m.setTooltipContent(tooltipNode(car));
+        }
+      });
+      // убираем машины, которых больше нет в ответе
+      markers.forEach((m, id) => {
+        if (!seen.has(id)) {
+          carsLayer.removeLayer(m);
+          markers.delete(id);
+        }
+      });
+      statusEl.textContent = 'Машин на линии: ' + cars.length;
+    }
+
+    async function updateCars() {
+      if (loading) return;
+      loading = true;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3000); // не висим вечно
+      try {
+        const r = await fetch('/api/map/cars', { cache: 'no-store', signal: ctrl.signal });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        drawCars(await r.json());
+      } catch (e) {
+        statusEl.textContent = 'нет связи';
+      } finally {
+        clearTimeout(timer);
+        loading = false;
+      }
+    }
+
+    updateCars();
+    setInterval(updateCars, 1000);
+</script>
+</body>
+</html>
