@@ -1,0 +1,26 @@
+package kg.taxigpt.taxi_gpt.core;
+
+// Типы событий общего журнала
+public enum EventType {
+    ORDER_CREATED,
+    ORDER_OFFERED,
+    OFFER_ACCEPTED,
+    OFFER_REJECTED,
+    OFFER_TIMEOUT,
+    ORDER_NO_DRIVER,
+    TRIP_STARTED,
+    WAITING_STARTED,
+    TRIP_COMPLETED,
+    ORDER_CANCELLED_BY_CLIENT,
+    ORDER_CANCELLED_BY_DRIVER,
+    DRIVER_ONLINE,
+    DRIVER_OFFLINE,
+    POST_SIGNED_UP,
+    POST_LEFT,
+    POST_TAKEN,
+    RATING_CHANGED,
+    DEMO_STARTED,
+    DEMO_PAUSED,
+    DEMO_RESUMED,
+    DEMO_STOPPED
+}
